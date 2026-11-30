@@ -37,14 +37,17 @@ function applyThemeContext(ctx) {
 }
 
 function AgyRoot() {
-  const [state, setState] = useState({
+  const [state, setState] = useState(() => ({
     ready: false,
     api: null,
     chatBridge: null,
-    previewBaseUrl: '',
+    previewBaseUrl:
+      typeof globalThis.__QRS_PREVIEW_BASE_URL__ === 'string'
+        ? globalThis.__QRS_PREVIEW_BASE_URL__
+        : '',
     initialTarget: null,
     error: '',
-  });
+  }));
 
   useEffect(() => {
     let alive = true;

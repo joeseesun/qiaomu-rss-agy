@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Icon } from './icons.jsx';
+import { proxyImageUrl } from './image-proxy.js';
 
 export function PodcastDiscovery({ api, onImported }) {
   const [query, setQuery] = useState('');
@@ -54,7 +55,7 @@ export function PodcastDiscovery({ api, onImported }) {
         {page > 1 && <button type="button" className="qrs-podscribe-next" disabled={Boolean(busy)} onClick={() => void openShow(show, page - 1)}>上一页</button>}
         {episodes.length > 0 && <button type="button" className="qrs-podscribe-next" disabled={Boolean(busy)} onClick={() => void openShow(show, page + 1)}>下一页</button>}
       </> : shows.map(item => <button type="button" className="qrs-podscribe-row qrs-podscribe-show" key={item.slug} disabled={Boolean(busy)} onClick={() => void openShow(item)}>
-        {item.image && <img src={item.image} alt="" loading="lazy" />}
+        {item.image && <img src={proxyImageUrl(item.image)} alt="" loading="lazy" />}
         <span><strong>{item.name}</strong><small>{item.episodes_with_transcripts ?? '—'} 期有转写</small></span>
         <Icon name="chevron-right" size={15} />
       </button>)}

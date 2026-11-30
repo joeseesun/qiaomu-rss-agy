@@ -27,7 +27,7 @@ import { PLATFORMS, platformOf } from '../platform.js';
 import { CollectionPanel } from './CollectionPanel.jsx';
 import { collectionCopy, clickedLink } from './collection-copy.js';
 import { printArticle } from './print-article.js';
-import { proxyImageUrl, rewriteHtmlImages } from './image-proxy.js';
+import { proxyImageUrl, proxyMediaUrl, rewriteHtmlImages } from './image-proxy.js';
 import REFINEMENTS from './refinements.css';
 
 const PANEL_CSS = `
@@ -836,7 +836,7 @@ export function ReaderPage({ api, chatBridge, previewBaseUrl, initialTarget }) {
                     : (activeArticle.article.titleZh ?? activeArticle.article.title)}
                 </h1>
                 {activeArticle.article.titleZh && activeArticle.article.titleZh !== activeArticle.article.title && activeArticle.article.key.startsWith('collection:') && <p className="qrs-original-title">{collectionCopy().original}：{activeArticle.article.title}</p>}
-                {audioUrl && <MediaDock key={activeArticle.article.key} episode={{ ...activeArticle.article, audio: audioUrl }} />}
+                {audioUrl && <MediaDock key={activeArticle.article.key} episode={{ ...activeArticle.article, audio: proxyMediaUrl(audioUrl, previewBaseUrl) }} />}
                 {videoEmbed && <VideoPlayer key={videoEmbed} embed={videoEmbed} playerUrl={activeArticle.videoPlayerUrl} openExternalLink={chatBridge?.openLink} />}
                 {sanitizedBodyHtml
                   ? <div ref={proseRef} className="qrs-prose" onMouseUp={captureSelection} onKeyUp={captureSelection} onClick={(event) => {

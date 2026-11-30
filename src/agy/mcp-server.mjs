@@ -76,18 +76,31 @@ function readPackageMeta() {
   return { name: 'qiaomu-rss-agy', version: '0.1.0' };
 }
 
-function readAppHtml() {
+function readAppHtml(preview) {
+  let html;
   if (process.env.QIAOMU_RSS_APP_HTML && existsSync(process.env.QIAOMU_RSS_APP_HTML)) {
-    return readFileSync(process.env.QIAOMU_RSS_APP_HTML, 'utf8');
+    html = readFileSync(process.env.QIAOMU_RSS_APP_HTML, 'utf8');
+  } else {
+    const candidates = [
+      path.join(HERE, 'app.html'),
+      path.join(ROOT, 'dist', 'app.html'),
+    ];
+    for (const file of candidates) {
+      if (existsSync(file)) {
+        html = readFileSync(file, 'utf8');
+        break;
+      }
+    }
   }
-  const candidates = [
-    path.join(HERE, 'app.html'),
-    path.join(ROOT, 'dist', 'app.html'),
-  ];
-  for (const file of candidates) {
-    if (existsSync(file)) return readFileSync(file, 'utf8');
+  if (!html) {
+    throw new Error('MCP App bundle missing (expected dist/app.html). Run: npm run build');
   }
-  throw new Error('MCP App bundle missing (expected dist/app.html). Run: npm run build');
+  if (!preview?.baseUrl) return html;
+  const scriptTag = `<script>window.__QRS_PREVIEW_BASE_URL__=${JSON.stringify(preview.baseUrl).replace(/</g, '\\u003c')};</script>`;
+  if (html.includes('</head>')) {
+    return html.replace('</head>', `${scriptTag}</head>`);
+  }
+  return `${scriptTag}${html}`;
 }
 
 function toInputSchema(parameters = {}) {
@@ -311,7 +324,7 @@ export function createMcpRuntime(options = {}) {
             {
               uri: APP_URI,
               mimeType: 'text/html;profile=mcp-app',
-              text: readAppHtml(),
+              text: readAppHtml(preview),
               _meta: resourceMeta(preview),
             },
           ],
