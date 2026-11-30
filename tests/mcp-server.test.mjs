@@ -84,6 +84,7 @@ test('bundled MCP stdio server handles initialize, tools, resources, CSP, and ho
 
     const readRes = await client.request('resources/read', { uri: 'ui://qiaomu-ai-rss/app.html' });
     assert.ok(readRes.contents[0].text.includes('<!doctype html>'));
+    assert.ok(readRes.contents[0].text.includes('window.__QRS_PREVIEW_BASE_URL__='));
     const csp = readRes.contents[0]._meta.ui.csp;
     assert.equal(csp.resourceDomains.length, 1);
     assert.match(csp.resourceDomains[0], /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -202,6 +203,51 @@ test('preview server enforces token auth, SSRF blocking, content-type, timeout, 
     assert.equal(ok.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(ok.headers.get('cross-origin-resource-policy'), 'cross-origin');
     assert.deepEqual(Buffer.from(await ok.arrayBuffer()), pngBytes);
+
+    // Literal 198.18.x.x IP URLs stay blocked, while public hostnames resolving through local TUN Fake-IP (198.18.0.0/15) succeed
+    const literalFakeIp = await fetch(`${preview.baseUrl}/img?url=${encodeURIComponent('http://198.18.2.143/a.png')}`);
+    assert.equal(literalFakeIp.status, 403);
+
+    const fakeIpDnsPreview = await startPreviewServer({
+      lookupImpl: async () => [{ address: '198.18.2.143', family: 4 }],
+      fetchImpl: async (url, init) => {
+        if (String(url).endsWith('.m4a')) {
+          const range = new Headers(init?.headers || {}).get('range');
+          if (range === 'bytes=0-3') {
+            return new Response(Buffer.from('M4A0'), {
+              status: 206,
+              headers: {
+                'content-type': 'audio/mp4',
+                'content-length': '4',
+                'content-range': 'bytes 0-3/12',
+                'accept-ranges': 'bytes',
+              },
+            });
+          }
+          return new Response(Buffer.from('M4A012345678'), {
+            status: 200,
+            headers: { 'content-type': 'audio/mp4', 'content-length': '12', 'accept-ranges': 'bytes' },
+          });
+        }
+        return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } });
+      },
+    });
+    try {
+      const tunImg = await fetch(`${fakeIpDnsPreview.baseUrl}/img?url=${encodeURIComponent('https://image.xyzcdn.net/cover.png')}`);
+      assert.equal(tunImg.status, 200);
+      assert.deepEqual(Buffer.from(await tunImg.arrayBuffer()), pngBytes);
+
+      const mediaRange = await fetch(`${fakeIpDnsPreview.baseUrl}/media?url=${encodeURIComponent('https://media.xyzcdn.net/ep.m4a')}`, {
+        headers: { Range: 'bytes=0-3' },
+      });
+      assert.equal(mediaRange.status, 206);
+      assert.equal(mediaRange.headers.get('content-range'), 'bytes 0-3/12');
+      assert.equal(mediaRange.headers.get('accept-ranges'), 'bytes');
+      assert.equal(mediaRange.headers.get('cross-origin-resource-policy'), 'cross-origin');
+      assert.deepEqual(Buffer.from(await mediaRange.arrayBuffer()), Buffer.from('M4A0'));
+    } finally {
+      await fakeIpDnsPreview.close();
+    }
 
     mode = 'redirect-ssrf';
     const redir = await fetch(`${preview.baseUrl}/img?url=${encodeURIComponent('https://cdn.example/redir.png')}`);

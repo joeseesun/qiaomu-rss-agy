@@ -2599,9 +2599,12 @@ import { randomBytes as randomBytes2 } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { createServer as createServer2 } from "node:http";
 import { isIP } from "node:net";
+import { Readable } from "node:stream";
 var DEFAULT_TIMEOUT_MS = 1e4;
+var MEDIA_CONNECT_TIMEOUT_MS = 3e4;
 var DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 var MAX_REDIRECTS = 5;
+var BROWSER_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 var BLOCKED_HOSTNAMES = /* @__PURE__ */ new Set([
   "localhost",
   "localhost.localdomain",
@@ -2615,7 +2618,7 @@ function parseIpv4(ip) {
   if (nums.some((n) => n < 0 || n > 255)) return null;
   return nums;
 }
-function isBlockedIpv4(ip) {
+function isBlockedIpv4(ip, { allowFakeIp = false } = {}) {
   const nums = parseIpv4(ip);
   if (!nums) return true;
   const [a, b, c] = nums;
@@ -2628,7 +2631,7 @@ function isBlockedIpv4(ip) {
   if (a === 192 && b === 0 && c === 0) return true;
   if (a === 192 && b === 0 && c === 2) return true;
   if (a === 192 && b === 168) return true;
-  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a === 198 && (b === 18 || b === 19)) return !allowFakeIp;
   if (a === 198 && b === 51 && c === 100) return true;
   if (a === 203 && b === 0 && c === 113) return true;
   if (a >= 224) return true;
@@ -2668,17 +2671,17 @@ function expandIpv6Groups(rawIp) {
   if (missing < 1) return null;
   return [...left, ...new Array(missing).fill(0), ...right];
 }
-function isBlockedIp(ip) {
+function isBlockedIp(ip, { allowFakeIp = false } = {}) {
   const clean = String(ip || "").trim().replace(/^\[|\]$/g, "");
   const kind = isIP(clean);
-  if (kind === 4) return isBlockedIpv4(clean);
+  if (kind === 4) return isBlockedIpv4(clean, { allowFakeIp });
   if (kind !== 6) return true;
   const g = expandIpv6Groups(clean);
   if (!g) return true;
   if (g.slice(0, 7).every((x) => x === 0) && (g[7] === 0 || g[7] === 1)) return true;
   if (g.slice(0, 5).every((x) => x === 0) && g[5] === 65535) {
     const v4 = `${g[6] >> 8 & 255}.${g[6] & 255}.${g[7] >> 8 & 255}.${g[7] & 255}`;
-    return isBlockedIpv4(v4);
+    return isBlockedIpv4(v4, { allowFakeIp });
   }
   if (g[0] === 100 && g[1] === 65435 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) return true;
   if (g[0] === 256 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
@@ -2725,7 +2728,7 @@ async function assertSafeTargetUrl(rawUrl, lookupImpl = lookup) {
       throw Object.assign(new Error("No DNS records for host"), { statusCode: 502 });
     }
     for (const record of records) {
-      if (isBlockedIp(record.address)) {
+      if (isBlockedIp(record.address, { allowFakeIp: true })) {
         throw Object.assign(new Error("Blocked private or loopback IP"), { statusCode: 403 });
       }
     }
@@ -2737,6 +2740,15 @@ function isAllowedContentType(contentType) {
   if (!mime) return true;
   if (mime.startsWith("image/")) return true;
   if (mime === "application/octet-stream" || mime === "binary/octet-stream") return true;
+  return false;
+}
+function isAllowedMediaContentType(contentType) {
+  const mime = String(contentType || "").split(";")[0].trim().toLowerCase();
+  if (!mime) return true;
+  if (mime.startsWith("audio/") || mime.startsWith("video/")) return true;
+  if (mime === "application/octet-stream" || mime === "binary/octet-stream" || mime === "application/ogg" || mime === "application/vnd.apple.mpegurl") {
+    return true;
+  }
   return false;
 }
 async function readResponseWithCap(response, maxBytes) {
@@ -2788,7 +2800,8 @@ async function fetchProxiedImage(rawUrl, options = {}) {
         redirect: "manual",
         signal: deadline,
         headers: {
-          Accept: "image/*,*/*;q=0.8"
+          "User-Agent": BROWSER_USER_AGENT,
+          Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
         }
       });
     } catch (error) {
@@ -2826,6 +2839,75 @@ async function fetchProxiedImage(rawUrl, options = {}) {
   const body = await readResponseWithCap(response, maxBytes);
   return { contentType, body };
 }
+async function openProxiedMediaStream(rawUrl, options = {}) {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const lookupImpl = options.lookupImpl ?? lookup;
+  const timeoutMs = options.mediaTimeoutMs ?? options.timeoutMs ?? MEDIA_CONNECT_TIMEOUT_MS;
+  const method = options.method === "HEAD" ? "HEAD" : "GET";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(Object.assign(new Error("Timed out"), { name: "TimeoutError" })), timeoutMs);
+  const cleanupConnectTimer = () => clearTimeout(timer);
+  try {
+    let current = await assertSafeTargetUrl(rawUrl, lookupImpl);
+    let response;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      const headers = {
+        "User-Agent": BROWSER_USER_AGENT,
+        Accept: "audio/*,video/*,*/*;q=0.8"
+      };
+      if (typeof options.range === "string" && options.range.trim()) {
+        headers.Range = options.range.trim();
+      }
+      if (typeof options.ifRange === "string" && options.ifRange.trim()) {
+        headers["If-Range"] = options.ifRange.trim();
+      }
+      try {
+        response = await fetchImpl(current.href, {
+          method,
+          redirect: "manual",
+          signal: controller.signal,
+          headers
+        });
+      } catch (error) {
+        if (error?.name === "TimeoutError" || error?.name === "AbortError" || controller.signal.aborted) {
+          throw Object.assign(new Error("Upstream media request timed out"), { statusCode: 504 });
+        }
+        throw Object.assign(new Error(`Upstream media fetch failed: ${error?.message || String(error)}`), { statusCode: 502 });
+      }
+      if (response.status >= 300 && response.status < 400) {
+        const loc = response.headers.get("location");
+        await response.body?.cancel?.().catch(() => {
+        });
+        if (!loc) {
+          throw Object.assign(new Error("Redirect without Location"), { statusCode: 502 });
+        }
+        if (hop === MAX_REDIRECTS) {
+          throw Object.assign(new Error("Too many redirects"), { statusCode: 502 });
+        }
+        current = await assertSafeTargetUrl(new URL(loc, current).href, lookupImpl);
+        continue;
+      }
+      break;
+    }
+    cleanupConnectTimer();
+    if (!response.ok && response.status !== 206) {
+      await response.body?.cancel?.().catch(() => {
+      });
+      const statusCode = response.status === 416 ? 416 : 502;
+      throw Object.assign(new Error(`Upstream media returned HTTP ${response.status}`), { statusCode });
+    }
+    const contentType = response.headers.get("content-type") || "application/octet-stream";
+    if (!isAllowedMediaContentType(contentType)) {
+      await response.body?.cancel?.().catch(() => {
+      });
+      throw Object.assign(new Error(`Unsupported media content-type: ${contentType}`), { statusCode: 415 });
+    }
+    return { response, contentType, controller };
+  } catch (error) {
+    cleanupConnectTimer();
+    throw error;
+  }
+}
 async function startPreviewServer(options = {}) {
   const token = randomBytes2(24).toString("hex");
   const server = createServer2(async (req, res) => {
@@ -2842,13 +2924,63 @@ async function startPreviewServer(options = {}) {
       res.writeHead(400).end();
       return;
     }
-    if (reqUrl.pathname !== `/${token}/img`) {
+    const isImg = reqUrl.pathname === `/${token}/img`;
+    const isMedia = reqUrl.pathname === `/${token}/media`;
+    if (!isImg && !isMedia) {
       res.writeHead(403).end();
       return;
     }
     const targetUrl = reqUrl.searchParams.get("url");
     if (!targetUrl) {
       res.writeHead(400).end("Missing url parameter");
+      return;
+    }
+    if (isMedia) {
+      try {
+        const { response, contentType, controller } = await openProxiedMediaStream(targetUrl, {
+          ...options,
+          method: req.method,
+          range: req.headers.range,
+          ifRange: req.headers["if-range"]
+        });
+        const outHeaders = {
+          "Content-Type": contentType,
+          "Cache-Control": "private, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+          "Cross-Origin-Resource-Policy": "cross-origin"
+        };
+        for (const h of ["content-length", "content-range", "accept-ranges"]) {
+          const val = response.headers.get(h);
+          if (val) outHeaders[h.replace(/(^|-)[a-z]/g, (m) => m.toUpperCase())] = val;
+        }
+        if (!outHeaders["Accept-Ranges"]) {
+          outHeaders["Accept-Ranges"] = "bytes";
+        }
+        res.writeHead(response.status, outHeaders);
+        if (req.method === "HEAD" || !response.body) {
+          await response.body?.cancel?.().catch(() => {
+          });
+          res.end();
+          return;
+        }
+        const stream = Readable.fromWeb(response.body);
+        res.on("close", () => {
+          controller.abort();
+          stream.destroy();
+        });
+        stream.on("error", () => {
+          if (!res.writableEnded) res.destroy();
+        });
+        stream.pipe(res);
+      } catch (error) {
+        if (!res.headersSent) {
+          const status = Number(error?.statusCode) || 502;
+          res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end(error?.message || "Media proxy error");
+        } else {
+          res.destroy();
+        }
+      }
       return;
     }
     try {
@@ -2950,18 +3082,31 @@ function readPackageMeta() {
   }
   return { name: "qiaomu-rss-agy", version: "0.1.0" };
 }
-function readAppHtml() {
+function readAppHtml(preview) {
+  let html;
   if (process.env.QIAOMU_RSS_APP_HTML && existsSync(process.env.QIAOMU_RSS_APP_HTML)) {
-    return readFileSync(process.env.QIAOMU_RSS_APP_HTML, "utf8");
+    html = readFileSync(process.env.QIAOMU_RSS_APP_HTML, "utf8");
+  } else {
+    const candidates = [
+      path.join(HERE, "app.html"),
+      path.join(ROOT, "dist", "app.html")
+    ];
+    for (const file of candidates) {
+      if (existsSync(file)) {
+        html = readFileSync(file, "utf8");
+        break;
+      }
+    }
   }
-  const candidates = [
-    path.join(HERE, "app.html"),
-    path.join(ROOT, "dist", "app.html")
-  ];
-  for (const file of candidates) {
-    if (existsSync(file)) return readFileSync(file, "utf8");
+  if (!html) {
+    throw new Error("MCP App bundle missing (expected dist/app.html). Run: npm run build");
   }
-  throw new Error("MCP App bundle missing (expected dist/app.html). Run: npm run build");
+  if (!preview?.baseUrl) return html;
+  const scriptTag = `<script>window.__QRS_PREVIEW_BASE_URL__=${JSON.stringify(preview.baseUrl).replace(/</g, "\\u003c")};</script>`;
+  if (html.includes("</head>")) {
+    return html.replace("</head>", `${scriptTag}</head>`);
+  }
+  return `${scriptTag}${html}`;
 }
 function toInputSchema(parameters = {}) {
   const properties = {};
@@ -3171,7 +3316,7 @@ function createMcpRuntime(options = {}) {
             {
               uri: APP_URI,
               mimeType: "text/html;profile=mcp-app",
-              text: readAppHtml(),
+              text: readAppHtml(preview),
               _meta: resourceMeta(preview)
             }
           ]

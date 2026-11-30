@@ -274,7 +274,10 @@ try {
   assert.equal(mode.options.length, 3);
   assert.equal(container.querySelectorAll('.qrs-actions .qrs-icon').length, 4);
   assert.ok(apiCalls.includes('setRead'));
-  assert.equal(container.querySelector('.qrs-article .qrs-article-audio audio')?.getAttribute('src'), 'https://example.org/episode.mp3');
+  assert.equal(
+    container.querySelector('.qrs-article .qrs-article-audio audio')?.getAttribute('src'),
+    `${PREVIEW_BASE}/media?url=${encodeURIComponent('https://example.org/episode.mp3')}`,
+  );
 
   // ---- version switching & Antigravity missing-version guidance -------------
   mode.value = 'rewrite';
