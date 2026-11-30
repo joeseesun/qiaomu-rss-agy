@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+*.log
+.tmp/
+.cache/
+.env
+.env.*
+!.env.example
+coverage/
