@@ -1,0 +1,40 @@
+{
+  "name": "qiaomu-rss-agy",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Qiaomu AI RSS plugin for Antigravity (MCP App + MCP Server + Skills)",
+  "license": "GPL-3.0-only",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/mcp-server.test.mjs && node tests/collection.mjs && node tests/collection-client.mjs && node tests/smoke.mjs && node tests/article-context.mjs && node tests/reading-scope.mjs && node tests/video.mjs && node tests/platform.mjs && node tests/video-player.mjs && node tests/video-player-client.mjs && node tests/reading-version.mjs && node tests/podscribe.mjs && node tests/render.mjs && node tests/harness-integration.mjs && node tests/companion-draft.mjs && node tests/request-cache.mjs && node tests/list-window.mjs && node tests/body-store.mjs && node tests/body-migration.mjs && node tests/reading-context-store.mjs && node tests/published-versions.mjs && node tests/ai.mjs && node tests/tools.mjs && node tests/mutations.mjs && node tests/catalog-cache.mjs && node tests/network-recovery.mjs && node tests/progressive-loading.mjs",
+    "check": "npm run build && npm test && node scripts/verify-plugin.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "esbuild": "^0.28.1",
+    "jsdom": "^26.1.0",
+    "lucide-react": "^1.49.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/joeseesun/qiaomu-rss-agy.git"
+  },
+  "homepage": "https://github.com/joeseesun/qiaomu-rss-agy#readme",
+  "bugs": {
+    "url": "https://github.com/joeseesun/qiaomu-rss-agy/issues"
+  },
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "mcp-app",
+    "qiaomu",
+    "rss",
+    "reader"
+  ]
+}

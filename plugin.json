@@ -1,0 +1,27 @@
+{
+  "name": "qiaomu-ai-rss",
+  "displayName": "乔木 AI RSS",
+  "version": "0.1.0",
+  "description": "乔木 AI RSS Antigravity 插件：精选订阅流、个人 RSS/播客、乔木改写全文阅读与 Agent 伴读工具。Qiaomu AI RSS for Antigravity.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开乔木 AI RSS 阅读面板，看看乔木精选今天有哪些新文章",
+    "刷新订阅并列出最近的未读文章，帮我挑几篇值得精读的 AI 深度文章",
+    "用 rss_read_article 读取最新一篇乔木改写全文，并总结核心观点"
+  ],
+  "author": {
+    "name": "向阳乔木 (Joe)",
+    "url": "https://github.com/joeseesun"
+  },
+  "homepage": "https://github.com/joeseesun/qiaomu-rss-agy",
+  "repository": "https://github.com/joeseesun/qiaomu-rss-agy",
+  "license": "GPL-3.0-only",
+  "keywords": [
+    "antigravity-plugin",
+    "mcp-app",
+    "rss",
+    "reader",
+    "qiaomu",
+    "ai-companion"
+  ]
+}
