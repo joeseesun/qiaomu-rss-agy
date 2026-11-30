@@ -23,16 +23,15 @@ styleEl.textContent = agyCss;
 document.head.append(styleEl);
 
 function applyThemeContext(ctx) {
-  if (!ctx) return;
-  if (ctx.theme) {
-    applyDocumentTheme(ctx.theme);
-    const dark = ctx.theme === 'dark';
-    document.documentElement.classList.toggle('theme-dark', dark);
-    document.documentElement.classList.toggle('theme-light', !dark);
-    document.body.classList.toggle('theme-dark', dark);
-    document.body.classList.toggle('theme-light', !dark);
-  }
-  if (ctx.styles?.variables) {
+  const theme = ctx?.theme === 'dark' ? 'dark' : 'light';
+  applyDocumentTheme(theme);
+  const dark = theme === 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
+  document.documentElement.classList.toggle('theme-dark', dark);
+  document.documentElement.classList.toggle('theme-light', !dark);
+  document.body.classList.toggle('theme-dark', dark);
+  document.body.classList.toggle('theme-light', !dark);
+  if (ctx?.styles?.variables) {
     applyHostStyleVariables(ctx.styles.variables);
   }
 }
@@ -90,7 +89,7 @@ function AgyRoot() {
       .then(() => {
         if (!alive) return;
         const ctx = mcpApp.getHostContext();
-        applyThemeContext(ctx);
+        applyThemeContext(ctx || { theme: 'light' });
         setState((prev) => ({
           ...prev,
           ready: true,
